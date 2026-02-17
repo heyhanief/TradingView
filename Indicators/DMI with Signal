@@ -1,0 +1,148 @@
+//@version=6
+// by hanief
+indicator('DMI with Signal', overlay=false)
+
+// ---  Colors Library ---
+color1 = #000100 // Black
+color2 = #ffdc83 // Cream
+color3 = #ee398b // Pink
+color4 = #1a2f34 // Dark Green
+color5 = #1f77b4 // Blue
+color6 = #2ca02c // Green
+color7 = #d62728 // Red
+
+// --- Input Variable---
+// 1. Directional Movement Index (DMI) 
+len        = input.int(14, "Length", group="ADX")
+low_level  = input.int(10, "Low",    group="ADX", inline="levels")
+mid_level  = input.int(20, "Mid",    group="ADX", inline="levels")
+high_level = input.int(40, "High",   group="ADX", inline="levels2")
+over_level = input.int(60, "Over",   group="ADX", inline="levels2")
+
+// 2. RSI
+rsiLength  = input.int(14, 'RSI Length', group='RSI')
+
+// 3. MACD
+float  sourceInput  = input.source(close, "Source",     group = "MACD")
+int    fastLenInput = input.int(12, "Fast length",   1, group = "MACD")
+int    slowLenInput = input.int(26, "Slow length",   1, group = "MACD")
+string oscTypeInput = input.string("EMA", "Oscillator MA type", ["EMA", "SMA"], display = display.none, group = "MACD")
+
+// --- Function ---
+// 1. DMI
+TrueRange = math.max(
+    math.max(high - low, math.abs(high - nz(close[1]))),
+    math.abs(low - nz(close[1]))
+)
+
+upMove   = high - nz(high[1])
+downMove = nz(low[1]) - low
+
+plusDM  = 0.0
+minusDM = 0.0
+
+if upMove > downMove
+    plusDM  := math.max(upMove, 0)
+    minusDM := 0
+else if downMove > upMove
+    plusDM  := 0
+    minusDM := math.max(downMove, 0)
+else
+    plusDM  := 0
+    minusDM := 0
+
+smTR    = ta.rma(TrueRange, len)
+smPDM   = ta.rma(plusDM, len)
+smMDM   = ta.rma(minusDM, len)
+DIPlus  = (smPDM / smTR) * 100
+DIMinus = (smMDM / smTR) * 100
+DX      = (math.abs(DIPlus - DIMinus) / (DIPlus + DIMinus)) * 100
+ADX     = ta.rma(DX, len)
+ADXR    = (ADX + nz(ADX[len])) / 2 // ADXR = average of current ADX and ADX n-periods ago
+
+// 2. RSI
+calculateRSI(length) =>
+    ta.rsi(close, length)
+rsi = calculateRSI(rsiLength)
+
+// 3. MACD
+ma(float source, int length, simple string maType) =>   // Calculates an EMA or SMA of a `source` series.
+    switch maType
+        "EMA" => ta.ema(source, length)
+        "SMA" => ta.sma(source, length)
+
+float maFast = ma(sourceInput, fastLenInput, oscTypeInput)
+float maSlow = ma(sourceInput, slowLenInput, oscTypeInput)
+float macd   = maFast - maSlow
+
+// --- Signal ---
+// 1. DMI
+// Plot lines
+plot(DIPlus,  color = DIPlus < low_level ? color7 : color6,     title = "+DI")
+plot(DIMinus, color = color5,                                   title = "-DI")
+plot(ADX,     color = ADX > high_level ? color7 : color2 ,      title = "ADX")
+plot(ADXR,    color = color4, linestyle=plot.linestyle_dashed,  title = "ADXR")
+
+// Signal detection
+revDIplus  = ta.crossover(DIPlus, low_level)
+revDIminus = ta.crossover(DIMinus, low_level)
+WeakSell   = ta.crossunder(DIPlus, ADX) and (DIPlus > 30 and DIPlus < 40) and (ADX > 30 and ADX < 40) and (DIMinus > 10)
+
+plotshape(revDIplus ? low_level - 10 : na, title="+DI Reversal", color=color6, style=shape.triangleup, size=size.tiny, location=location.absolute)
+plotshape(revDIminus ? low_level - 10 : na, title="-DI Reversal", color=color7, style=shape.triangledown, size=size.tiny, location=location.absolute)
+plotshape(WeakSell ? high_level + 10 : na, title="Weak sell", color=color.new(color7, 0), style=shape.diamond, size=size.tiny, location=location.absolute)
+
+// Threshold lines
+lowLine  = hline(low_level, color=color.new(color3, 70), title='Low')
+midLine  = hline(mid_level, color=color.new(color3, 70), title='Mid') 
+highLine = hline(high_level, color=color.new(color3, 70), title='High')
+overLine = hline(over_level, color=color.new(color3, 50), title='Over')
+
+fill(lowLine, midLine, color=color.new(color1,0), title='Low–Mid Fill')
+fill(midLine, highLine, color=color.new(color1,0), title='Mid–High Fill')
+
+// Trend detection
+diff_di = math.abs(DIPlus - DIMinus)
+trend = DIPlus < DIMinus ? color.new(color4, 50) : DIPlus > DIMinus ? color.new(color6, 80) : na
+bgcolor(diff_di > 1.98 ? trend : na)
+
+
+// --- Table ---
+// Function
+indicator_text(float value, string name) =>
+    bool isUp = ta.change(value) > 0
+    string triangulo = isUp ? '▲ ' : '▼ '
+    color bgColor = isUp ? color.new(color2, 0) : color.new(color4, 0)
+    color txtColor = isUp ? color.new(color1, 0) : color.new(color2, 0)
+
+    string labelText = triangulo + name
+    string numText   = str.tostring(value, "#.##")
+    [labelText, numText, bgColor, txtColor]
+
+// Info table format
+[adxLabel, adxNum, adxBg, adxTxt]     = indicator_text(ADX, 'ADX')
+[rsiLabel, rsiNum, rsiBg, rsiTxt]     = indicator_text(rsi, 'RSI')
+[macdLabel, macdNum, macdBg, macdTxt] = indicator_text(macd, 'MACD')
+
+var table table_info = table.new(position.top_right, 2, 4)
+
+if barstate.islast
+    table.cell(table_info, 0, 0, adxLabel,  bgcolor = adxBg,  text_color = adxTxt,  text_size = size.small, text_halign = text.align_left)
+    table.cell(table_info, 0, 1, rsiLabel,  bgcolor = rsiBg,  text_color = rsiTxt,  text_size = size.small, text_halign = text.align_left)
+    table.cell(table_info, 0, 2, macdLabel, bgcolor = macdBg, text_color = macdTxt, text_size = size.small, text_halign = text.align_left)
+
+    table.cell(table_info, 1, 0, adxNum,  bgcolor = adxBg,  text_color = adxTxt,  text_size = size.small, text_halign = text.align_right)
+    table.cell(table_info, 1, 1, rsiNum,  bgcolor = rsiBg,  text_color = rsiTxt,  text_size = size.small, text_halign = text.align_right)
+    table.cell(table_info, 1, 2, macdNum, bgcolor = macdBg, text_color = macdTxt, text_size = size.small, text_halign = text.align_right)
+    
+// 4. Histogram
+show_histogram      = input.bool(false, "Show Histogram", group = "ADX")
+DirectionalMovement = DIPlus - DIMinus
+SmoothedDMI          = ta.ema(DirectionalMovement, 9)
+
+// Color
+DMI_color = SmoothedDMI > 0 ? 
+           (SmoothedDMI > SmoothedDMI[1] ? color.new(color.rgb(4, 84, 45), 0) : color.new(color.green, 0)) : 
+           (SmoothedDMI < SmoothedDMI[1] ? color.new(color.red, 0) : color.new(color.maroon, 0))
+
+plot(show_histogram ? SmoothedDMI : na, style = plot.style_histogram, linewidth = 4, color = DMI_color, title = "DI Smooth")
